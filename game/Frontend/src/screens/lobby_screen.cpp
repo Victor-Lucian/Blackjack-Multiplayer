@@ -7,14 +7,11 @@
 
 #include <app/layout.h>
 #include <game/local_session.h>
-#include <screens/menu_screen.h>
 #include <screens/screen_manager.h>
 #include <screens/table_screen.h>
 #include <ui/crisp_text.h>
 #include <ui/player_rows.h>
-#include <ui/text_layout.h>
 #include <ui/text_utils.h>
-#include <ui/theme.h>
 #include <ui/utf8.h>
 
 namespace Frontend {
@@ -32,55 +29,31 @@ namespace Frontend {
         constexpr float kListY = 290.f;
         constexpr float kListRowHeight = kPlayerRowHeight;
         constexpr sf::Vector2f kRemoveSize{48.f, 48.f};
-
-        constexpr sf::Vector2f kBottomButtonSize{200.f, 64.f};
-        constexpr float kBottomY = kLogicalHeight - kBottomButtonSize.y - 40.f;
     }  // namespace
 
     LobbyScreen::LobbyScreen(AppContext context)
-        : m_context(context),
-          m_title(context.font, utf8("Jucători"), Theme::kTextTitle),
-          m_hint(context.font,
-                 utf8("Adaugă între 1 și " + std::to_string(kMaxPlayers) + " jucători"),
-                 Theme::kTextBody),
-          m_error(context.font, "", Theme::kTextSmall + 2),
-          m_nameInput(context.font, {kInputX, kInputY}, kInputSize, kMaxNameLength),
+        : LobbyScreenBase(context, utf8("Jucători"),
+                          utf8("Adaugă între 1 și " + std::to_string(kMaxPlayers) + " jucători"),
+                          {kInputX, kInputY}, kInputSize, utf8("Numele jucătorului"),
+                          kLogicalWidth / 2.f - kBottomButtonSize.x - 20.f,
+                          kInputY + kInputSize.y + 18.f),
           m_addButton(context.font, utf8("Adaugă"), {kInputX + kInputSize.x + kRowGap, kInputY},
                       kAddSize),
-          m_backButton(context.font, utf8("Înapoi"),
-                       {kLogicalWidth / 2.f - kBottomButtonSize.x - 20.f, kBottomY},
-                       kBottomButtonSize),
           m_startButton(context.font, utf8("Start"), {kLogicalWidth / 2.f + 20.f, kBottomY},
                         kBottomButtonSize) {
-        m_title.setFillColor(Theme::kGold);
-        centerHorizontally(m_title, 50.f);
-
-        m_hint.setFillColor(Theme::kTextSecondary);
-        centerHorizontally(m_hint, 125.f);
-
-        m_error.setFillColor(Theme::kNegative);
-
-        m_nameInput.setPlaceholder(utf8("Numele jucătorului"));
-        m_nameInput.setFocused(true);
         m_nameInput.setOnSubmit([this] { m_addRequested = true; });
 
         m_addButton.setOnClick([this] { m_addRequested = true; });
-        m_backButton.setOnClick([this] { m_backRequested = true; });
         m_startButton.setOnClick([this] { m_startRequested = true; });
 
         rebuildPlayerRows();
     }
 
     void LobbyScreen::handleEvent(const sf::Event& event) {
-        if (const auto* key = event.getIf<sf::Event::KeyPressed>()) {
-            if (key->code == sf::Keyboard::Key::Escape) {
-                m_backRequested = true;
-            }
-        }
+        handleBackEvents(event);
 
         m_nameInput.handleEvent(event, m_context.window);
         m_addButton.handleEvent(event, m_context.window);
-        m_backButton.handleEvent(event, m_context.window);
         m_startButton.handleEvent(event, m_context.window);
         for (Button& button : m_removeButtons) {
             button.handleEvent(event, m_context.window);
@@ -92,10 +65,8 @@ namespace Frontend {
     void LobbyScreen::update(float dt) { m_nameInput.update(dt); }
 
     void LobbyScreen::draw(sf::RenderTarget& target) {
-        m_background.draw(target);
+        drawBaseShell(target);
 
-        drawText(target, m_title);
-        drawText(target, m_hint);
         m_nameInput.draw(target);
         m_addButton.draw(target);
         drawText(target, m_error);
@@ -105,7 +76,6 @@ namespace Frontend {
             button.draw(target);
         }
 
-        m_backButton.draw(target);
         m_startButton.draw(target);
     }
 
@@ -121,10 +91,10 @@ namespace Frontend {
             removePlayer(index);
         }
 
-        if (m_backRequested) {
-            m_backRequested = false;
-            m_context.screens.change(std::make_unique<MenuScreen>(m_context));
-        } else if (m_startRequested) {
+        if (consumeBackRequest()) {
+            return;
+        }
+        if (m_startRequested) {
             m_startRequested = false;
             if (!m_players.empty()) {
                 m_context.screens.change(std::make_unique<TableScreen>(
@@ -180,10 +150,5 @@ namespace Frontend {
         const bool full = m_players.size() >= kMaxPlayers;
         m_addButton.setEnabled(!full);
         m_startButton.setEnabled(!m_players.empty());
-    }
-
-    void LobbyScreen::showError(const sf::String& message) {
-        m_error.setString(message);
-        centerHorizontally(m_error, kInputY + kInputSize.y + 18.f);
     }
 }  // namespace Frontend

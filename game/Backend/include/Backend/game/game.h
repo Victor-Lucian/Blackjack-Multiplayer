@@ -43,8 +43,8 @@ namespace Backend {
         void SetState(EGameState state);
 
         bool IsValidPlayerIndex(int playerIndex) const;
+        bool IsCurrentTurn(int playerIndex) const;
         bool HasNameTaken(const std::string& name) const;
-        static bool CanAffordMinBet(const Player& player);
         bool AllBetsPlaced() const;
         Player& CurrentPlayer();
         // Indexul vine ca int din API; aici se face o singura data conversia.
@@ -61,8 +61,6 @@ namespace Backend {
         void PlayDealer();
         bool DealerNeedsToDraw() const;
         void SettleRound();
-        ERoundResult ResultFor(const Player& player) const;
-        static int PayoutFor(ERoundResult result, int bet);
 
         std::shared_ptr<IDeck> m_deck;
         ListenerList<IGameListener> m_listeners;

@@ -6,15 +6,11 @@
 #include <Backend/NetworkEnums.h>
 #include <app/layout.h>
 #include <game/network_session.h>
-#include <screens/lobby_screen.h>
-#include <screens/menu_screen.h>
 #include <screens/screen_manager.h>
 #include <screens/table_screen.h>
 #include <ui/crisp_text.h>
 #include <ui/player_rows.h>
-#include <ui/text_layout.h>
 #include <ui/text_utils.h>
-#include <ui/theme.h>
 #include <ui/utf8.h>
 
 namespace Frontend {
@@ -28,9 +24,6 @@ namespace Frontend {
         constexpr float kErrorY = 420.f;
         constexpr float kListY = 200.f;
         constexpr std::size_t kMaxAddressLength = 40;
-
-        constexpr sf::Vector2f kBottomButtonSize{200.f, 64.f};
-        constexpr float kBottomY = kLogicalHeight - kBottomButtonSize.y - 40.f;
 
         sf::String connectError(Backend::EConnectResult result) {
             switch (result) {
@@ -61,26 +54,14 @@ namespace Frontend {
     }  // namespace
 
     JoinLobbyScreen::JoinLobbyScreen(AppContext context)
-        : m_context(context),
-          m_title(context.font, utf8("Joc în rețea: intră într-un joc"), Theme::kTextTitle),
-          m_hint(context.font, "", Theme::kTextBody),
-          m_error(context.font, "", Theme::kTextSmall + 2),
-          m_nameInput(context.font, {kInputX, kNameY}, kInputSize, LobbyScreen::kMaxNameLength),
+        : LobbyScreenBase(context, utf8("Joc în rețea: intră într-un joc"),
+                          utf8("Scrie-ți numele și adresa afișată pe calculatorul gazdei"),
+                          {kInputX, kNameY}, kInputSize, utf8("Numele tău"),
+                          (kLogicalWidth - kBottomButtonSize.x) / 2.f, kErrorY),
           m_addressInput(context.font, {kInputX, kAddressY}, kInputSize, kMaxAddressLength),
           m_connectButton(context.font, utf8("Conectează-te"),
                           {(kLogicalWidth - kConnectSize.x) / 2.f, kConnectY}, kConnectSize),
-          m_backButton(context.font, utf8("Înapoi"),
-                       {(kLogicalWidth - kBottomButtonSize.x) / 2.f, kBottomY},
-                       kBottomButtonSize),
           m_events(std::make_shared<NetworkEvents>()) {
-        m_title.setFillColor(Theme::kGold);
-        centerHorizontally(m_title, 50.f);
-        m_hint.setFillColor(Theme::kTextSecondary);
-        showHint(utf8("Scrie-ți numele și adresa afișată pe calculatorul gazdei"));
-        m_error.setFillColor(Theme::kNegative);
-
-        m_nameInput.setPlaceholder(utf8("Numele tău"));
-        m_nameInput.setFocused(true);
         m_nameInput.setOnSubmit([this] {
             m_nameInput.setFocused(false);
             m_addressInput.setFocused(true);
@@ -89,7 +70,6 @@ namespace Frontend {
         m_addressInput.setOnSubmit([this] { m_connectRequested = true; });
 
         m_connectButton.setOnClick([this] { m_connectRequested = true; });
-        m_backButton.setOnClick([this] { m_backRequested = true; });
 
         // Anunțurile vin din m_client->Update(); aici doar notăm ce s-a întâmplat. Legătura o
         // închidem după ce Update() s-a terminat (vezi update()).
@@ -109,10 +89,9 @@ namespace Frontend {
     }
 
     void JoinLobbyScreen::handleEvent(const sf::Event& event) {
+        handleBackEvents(event);
         if (const auto* key = event.getIf<sf::Event::KeyPressed>()) {
-            if (key->code == sf::Keyboard::Key::Escape) {
-                m_backRequested = true;
-            } else if (key->code == sf::Keyboard::Key::Tab && !m_client) {
+            if (key->code == sf::Keyboard::Key::Tab && !m_client) {
                 const bool nameFocused = m_nameInput.isFocused();
                 m_nameInput.setFocused(!nameFocused);
                 m_addressInput.setFocused(nameFocused);
@@ -124,7 +103,6 @@ namespace Frontend {
             m_addressInput.handleEvent(event, m_context.window);
             m_connectButton.handleEvent(event, m_context.window);
         }
-        m_backButton.handleEvent(event, m_context.window);
 
         applyPendingActions();
     }
@@ -144,9 +122,7 @@ namespace Frontend {
     }
 
     void JoinLobbyScreen::draw(sf::RenderTarget& target) {
-        m_background.draw(target);
-        drawText(target, m_title);
-        drawText(target, m_hint);
+        drawBaseShell(target);
         if (m_client) {
             drawPlayerRows(target, m_context.font, m_players, {kInputX, kListY}, kInputSize.x);
         } else {
@@ -155,7 +131,6 @@ namespace Frontend {
             m_connectButton.draw(target);
             drawText(target, m_error);
         }
-        m_backButton.draw(target);
     }
 
     void JoinLobbyScreen::applyPendingActions() {
@@ -163,11 +138,8 @@ namespace Frontend {
             m_connectRequested = false;
             connect();
         }
-        if (m_backRequested) {
-            m_backRequested = false;
-            // Închiderea legăturii îi spune gazdei că am plecat.
-            m_context.screens.change(std::make_unique<MenuScreen>(m_context));
-        }
+        // Închiderea legăturii îi spune gazdei că am plecat.
+        consumeBackRequest();
     }
 
     void JoinLobbyScreen::connect() {
@@ -207,15 +179,5 @@ namespace Frontend {
         const std::vector<sf::String> names = utf8All(m_client->GetPlayerNames());
         m_context.screens.change(std::make_unique<TableScreen>(
             m_context, names, std::make_unique<NetworkSession>(std::move(m_client))));
-    }
-
-    void JoinLobbyScreen::showError(const sf::String& message) {
-        m_error.setString(message);
-        centerHorizontally(m_error, kErrorY);
-    }
-
-    void JoinLobbyScreen::showHint(const sf::String& message) {
-        m_hint.setString(message);
-        centerHorizontally(m_hint, 125.f);
     }
 }  // namespace Frontend
