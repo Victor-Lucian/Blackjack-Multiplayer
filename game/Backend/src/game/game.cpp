@@ -12,6 +12,43 @@ namespace Backend {
         constexpr int kBlackjackPayoutDenominator = 2;
         constexpr int kWinPayoutMultiplier = 2;
         constexpr int kInitialCardsPerHand = 2;
+
+        bool CanAffordMinBet(const Player& player) { return player.GetBalance() >= kMinBet; }
+
+        ERoundResult ResultFor(const Player& player, const Dealer& dealer) {
+            if (player.IsBusted()) {
+                return ERoundResult::Lose;
+            }
+            if (player.HasBlackjack()) {
+                return dealer.HasBlackjack() ? ERoundResult::Push : ERoundResult::Blackjack;
+            }
+            if (dealer.HasBlackjack()) {
+                return ERoundResult::Lose;
+            }
+            if (dealer.IsBusted()) {
+                return ERoundResult::Win;
+            }
+            const int playerScore = player.GetScore();
+            const int dealerScore = dealer.GetScore();
+            if (playerScore > dealerScore) {
+                return ERoundResult::Win;
+            }
+            return playerScore == dealerScore ? ERoundResult::Push : ERoundResult::Lose;
+        }
+
+        int PayoutFor(ERoundResult result, int bet) {
+            switch (result) {
+                case ERoundResult::Blackjack:
+                    return bet * kBlackjackPayoutNumerator / kBlackjackPayoutDenominator;
+                case ERoundResult::Win:
+                    return bet * kWinPayoutMultiplier;
+                case ERoundResult::Push:
+                    return bet;
+                case ERoundResult::Lose:
+                    return 0;
+            }
+            return 0;
+        }
     }  // namespace
 
     Game::Game(std::shared_ptr<IDeck> deck) : m_deck(std::move(deck)) {}
@@ -19,30 +56,14 @@ namespace Backend {
     // --- Observer ---
 
     void Game::AddListener(std::weak_ptr<IGameListener> listener) {
-        const auto added = listener.lock();
-        if (!added) {
-            return;
-        }
-        std::erase_if(m_listeners, [](const auto& existing) { return existing.expired(); });
-        const bool alreadyAdded =
-            std::ranges::any_of(m_listeners, [&](const auto& existing) {
-                return existing.lock() == added;
-            });
-        if (!alreadyAdded) {
-            m_listeners.push_back(std::move(listener));
-        }
+        m_listeners.Add(std::move(listener));
     }
 
-    void Game::RemoveListener(IGameListener* listener) {
-        std::erase_if(m_listeners, [&](const auto& existing) {
-            const auto locked = existing.lock();
-            return !locked || locked.get() == listener;
-        });
-    }
+    void Game::RemoveListener(IGameListener* listener) { m_listeners.Remove(listener); }
 
     void Game::SetState(EGameState state) {
         m_state = state;
-        Notify([&](IGameListener& listener) { listener.OnGameStateChanged(state); });
+        m_listeners.Notify([&](IGameListener& listener) { listener.OnGameStateChanged(state); });
     }
 
     // --- Actiuni ---
@@ -54,7 +75,7 @@ namespace Backend {
         }
         m_players.push_back(std::make_unique<Player>(name, kStartingBalance));
         const int playerIndex = GetPlayerCount() - 1;
-        Notify([&](IGameListener& listener) { listener.OnPlayerAdded(playerIndex); });
+        m_listeners.Notify([&](IGameListener& listener) { listener.OnPlayerAdded(playerIndex); });
         return true;
     }
 
@@ -85,7 +106,7 @@ namespace Backend {
             return false;
         }
         player.AddToBet(amount);
-        Notify([&](IGameListener& listener) { listener.OnBetPlaced(playerIndex, amount); });
+        m_listeners.Notify([&](IGameListener& listener) { listener.OnBetPlaced(playerIndex, amount); });
         // Un ascultator poate fi pus un pariu chiar in timpul anuntului (si runda sa se fi
         // jucat deja); impartim doar daca inca se pariaza.
         if (m_state == EGameState::Betting && AllBetsPlaced()) {
@@ -101,9 +122,7 @@ namespace Backend {
         const int playerIndex = m_currentPlayer;
         DealToPlayer(playerIndex);
         // Ca la PlaceBet: daca un ascultator a schimbat deja randul, nu-l mai schimbam si noi.
-        const bool stillMyTurn =
-            m_state == EGameState::PlayersTurn && m_currentPlayer == playerIndex;
-        if (stillMyTurn && PlayerAt(playerIndex).GetScore() >= kBlackjackScore) {
+        if (IsCurrentTurn(playerIndex) && PlayerAt(playerIndex).GetScore() >= kBlackjackScore) {
             GiveTurnFrom(playerIndex + 1);
         }
         return true;
@@ -125,9 +144,11 @@ namespace Backend {
         player.AddToBet(player.GetBet());
         const int playerIndex = m_currentPlayer;
         const int totalBet = player.GetBet();
-        Notify([&](IGameListener& listener) { listener.OnBetPlaced(playerIndex, totalBet); });
+        m_listeners.Notify([&](IGameListener& listener) {
+            listener.OnBetPlaced(playerIndex, totalBet);
+        });
         DealToPlayer(playerIndex);
-        if (m_state == EGameState::PlayersTurn && m_currentPlayer == playerIndex) {
+        if (IsCurrentTurn(playerIndex)) {
             GiveTurnFrom(playerIndex + 1);
         }
         return true;
@@ -170,12 +191,14 @@ namespace Backend {
         return playerIndex >= 0 && playerIndex < GetPlayerCount();
     }
 
+    bool Game::IsCurrentTurn(int playerIndex) const {
+        return m_state == EGameState::PlayersTurn && m_currentPlayer == playerIndex;
+    }
+
     bool Game::HasNameTaken(const std::string& name) const {
         return std::ranges::any_of(
             m_players, [&](const auto& player) { return player->GetName() == name; });
     }
-
-    bool Game::CanAffordMinBet(const Player& player) { return player.GetBalance() >= kMinBet; }
 
     bool Game::AllBetsPlaced() const {
         // Cine nu are bani de pariul minim e sarit in runda asta.
@@ -214,7 +237,7 @@ namespace Backend {
     void Game::DealToPlayer(int playerIndex) {
         const Card card = m_deck->Draw();
         PlayerAt(playerIndex).AddCard(card);
-        Notify([&](IGameListener& listener) { listener.OnPlayerCardDealt(playerIndex, card); });
+        m_listeners.Notify([&](IGameListener& listener) { listener.OnPlayerCardDealt(playerIndex, card); });
     }
 
     void Game::DealToDealer(bool faceDown) {
@@ -224,7 +247,7 @@ namespace Backend {
         } else {
             m_dealer.AddCard(card);
         }
-        Notify([&](IGameListener& listener) { listener.OnDealerCardDealt(card, faceDown); });
+        m_listeners.Notify([&](IGameListener& listener) { listener.OnDealerCardDealt(card, faceDown); });
     }
 
     void Game::GiveTurnFrom(int fromIndex) {
@@ -232,7 +255,7 @@ namespace Backend {
             const Player& player = PlayerAt(playerIndex);
             if (player.IsInRound() && player.GetScore() < kBlackjackScore) {
                 m_currentPlayer = playerIndex;
-                Notify([&](IGameListener& listener) { listener.OnTurnChanged(playerIndex); });
+                m_listeners.Notify([&](IGameListener& listener) { listener.OnTurnChanged(playerIndex); });
                 return;
             }
         }
@@ -243,7 +266,7 @@ namespace Backend {
     void Game::PlayDealer() {
         SetState(EGameState::DealerTurn);
         const Card holeCard = m_dealer.RevealHoleCard();
-        Notify([&](IGameListener& listener) { listener.OnDealerCardRevealed(holeCard); });
+        m_listeners.Notify([&](IGameListener& listener) { listener.OnDealerCardRevealed(holeCard); });
         if (DealerNeedsToDraw()) {
             while (m_dealer.GetScore() < kDealerStandsOn) {
                 DealToDealer(false);
@@ -265,45 +288,12 @@ namespace Backend {
             if (!player.IsInRound()) {
                 continue;
             }
-            const ERoundResult result = ResultFor(player);
+            const ERoundResult result = ResultFor(player, m_dealer);
             player.Receive(PayoutFor(result, player.GetBet()));
-            Notify([&](IGameListener& listener) { listener.OnRoundEnded(playerIndex, result); });
+            m_listeners.Notify([&](IGameListener& listener) {
+                listener.OnRoundEnded(playerIndex, result);
+            });
         }
         SetState(EGameState::RoundOver);
-    }
-
-    ERoundResult Game::ResultFor(const Player& player) const {
-        if (player.IsBusted()) {
-            return ERoundResult::Lose;
-        }
-        if (player.HasBlackjack()) {
-            return m_dealer.HasBlackjack() ? ERoundResult::Push : ERoundResult::Blackjack;
-        }
-        if (m_dealer.HasBlackjack()) {
-            return ERoundResult::Lose;
-        }
-        if (m_dealer.IsBusted()) {
-            return ERoundResult::Win;
-        }
-        const int playerScore = player.GetScore();
-        const int dealerScore = m_dealer.GetScore();
-        if (playerScore > dealerScore) {
-            return ERoundResult::Win;
-        }
-        return playerScore == dealerScore ? ERoundResult::Push : ERoundResult::Lose;
-    }
-
-    int Game::PayoutFor(ERoundResult result, int bet) {
-        switch (result) {
-            case ERoundResult::Blackjack:
-                return bet * kBlackjackPayoutNumerator / kBlackjackPayoutDenominator;
-            case ERoundResult::Win:
-                return bet * kWinPayoutMultiplier;
-            case ERoundResult::Push:
-                return bet;
-            case ERoundResult::Lose:
-                return 0;
-        }
-        return 0;
     }
 }  // namespace Backend

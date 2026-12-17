@@ -22,8 +22,6 @@ namespace Frontend {
         constexpr sf::Vector2f kDeckPosition{kLogicalWidth - 150.f, 40.f};
         constexpr int kDeckLayers = 4;
 
-        constexpr float kDealInterval = 0.25f;  // secunde între două cărți împărțite
-
         constexpr sf::Vector2f kActionSize{150.f, 56.f};
         constexpr float kActionGap = 20.f;
         constexpr float kActionY = kLogicalHeight - kActionSize.y - 24.f;
@@ -132,21 +130,9 @@ namespace Frontend {
         if (!m_noticeVisible) {
             m_session->update();
         }
-        m_dealQueue = std::max(m_dealQueue - dt, 0.f);
-
-        if (m_pendingReveal) {
-            m_pendingReveal->delay -= dt;
-            if (m_pendingReveal->delay <= 0.f) {
-                const PendingReveal reveal = *m_pendingReveal;
-                m_pendingReveal.reset();
-                for (std::size_t i = 0; i < m_dealerHand.getCardCount(); ++i) {
-                    if (!m_dealerHand.getCard(i).isKnown()) {
-                        m_dealerHand.revealCard(i, reveal.rank, reveal.suit);
-                        break;
-                    }
-                }
-            }
-        }
+        m_dealScheduler.update(dt, [this](int rank, int suit) {
+            revealFirstHiddenDealerCard(rank, suit);
+        });
 
         m_dealerHand.update(dt);
         for (SeatView& seat : m_seats) {
@@ -178,7 +164,8 @@ namespace Frontend {
         drawLabel(target, utf8("Dealer"), {kDealerPosition.x, kDealerPosition.y - 46.f});
         m_dealerHand.draw(target);
         // Scorul dealerului apare după ce s-a întors cartea, ca să nu dea de gol cartea ascunsă.
-        const bool dealerSettled = !m_pendingReveal && !m_dealerHand.isAnimating();
+        const bool dealerSettled =
+            !m_dealScheduler.hasPendingReveal() && !m_dealerHand.isAnimating();
         if (m_dealerScore && m_dealerHand.getCardCount() > 0 && dealerSettled) {
             drawScore(target, m_dealerHand, *m_dealerScore, m_dealerBusted);
         }
@@ -249,7 +236,8 @@ namespace Frontend {
     }
 
     void TableScreen::dealPlayerCard(std::size_t seat, int rank, int suit) {
-        m_seats.at(seat).getHand().dealCard(rank, suit, true, kDeckPosition, takeDealDelay());
+        m_seats.at(seat).getHand().dealCard(rank, suit, true, kDeckPosition,
+                                            m_dealScheduler.takeDealDelay());
         if (m_currentSeat == seat) {
             refreshActionButtons();
         }
@@ -257,17 +245,17 @@ namespace Frontend {
 
     void TableScreen::dealDealerCard(int rank, int suit, bool faceDown) {
         if (faceDown) {
-            m_dealerHand.dealHiddenCard(kDeckPosition, takeDealDelay());
+            m_dealerHand.dealHiddenCard(kDeckPosition, m_dealScheduler.takeDealDelay());
         } else {
-            m_dealerHand.dealCard(rank, suit, true, kDeckPosition, takeDealDelay());
+            m_dealerHand.dealCard(rank, suit, true, kDeckPosition,
+                                  m_dealScheduler.takeDealDelay());
         }
     }
 
     void TableScreen::revealDealerCard(int rank, int suit) {
         // Se întoarce după ce au ajuns cărțile deja împărțite, iar cărțile cerute după ea
         // (dealerul trage) vin după întoarcere.
-        m_pendingReveal = PendingReveal{rank, suit, m_dealQueue};
-        m_dealQueue += CardView::kFlipDuration + kDealInterval;
+        m_dealScheduler.scheduleReveal(rank, suit, CardView::kFlipDuration);
     }
 
     void TableScreen::setCurrentSeat(std::optional<std::size_t> seat, bool canAct) {
@@ -347,8 +335,7 @@ namespace Frontend {
         m_dealerScore.reset();
         m_dealerBusted = false;
         m_doubleDownAllowed = false;
-        m_pendingReveal.reset();
-        m_dealQueue = 0.f;
+        m_dealScheduler.clear();
         endBetting();
         setCurrentSeat(std::nullopt);
     }
@@ -372,7 +359,7 @@ namespace Frontend {
     }
 
     bool TableScreen::cardsInMotion() const {
-        if (m_dealQueue > 0.f || m_pendingReveal || m_dealerHand.isAnimating()) {
+        if (m_dealScheduler.isBusy() || m_dealerHand.isAnimating()) {
             return true;
         }
         return std::any_of(m_seats.begin(), m_seats.end(),
@@ -458,10 +445,13 @@ namespace Frontend {
         return {kLogicalWidth * static_cast<float>(seat + 1) / slots, kSeatY};
     }
 
-    float TableScreen::takeDealDelay() {
-        const float delay = m_dealQueue;
-        m_dealQueue += kDealInterval;
-        return delay;
+    void TableScreen::revealFirstHiddenDealerCard(int rank, int suit) {
+        for (std::size_t i = 0; i < m_dealerHand.getCardCount(); ++i) {
+            if (!m_dealerHand.getCard(i).isKnown()) {
+                m_dealerHand.revealCard(i, rank, suit);
+                break;
+            }
+        }
     }
 
     void TableScreen::refreshActionButtons() {

@@ -10,7 +10,7 @@
 #include <Backend/IGame.h>
 #include <Backend/INetworkClient.h>
 #include <Backend/INetworkListener.h>
-#include <Backend/net/listener_list.h>
+#include <Backend/common/listener_list.h>
 #include <Backend/net/remote_game.h>
 
 namespace Backend {
