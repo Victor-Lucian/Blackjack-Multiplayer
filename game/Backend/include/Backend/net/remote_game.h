@@ -10,7 +10,7 @@
 #include <Backend/IGameListener.h>
 #include <Backend/net/game_events.h>
 #include <Backend/net/game_snapshot.h>
-#include <Backend/net/listener_list.h>
+#include <Backend/common/listener_list.h>
 #include <Backend/net/protocol.h>
 
 namespace Backend {

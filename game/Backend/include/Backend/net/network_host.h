@@ -13,7 +13,7 @@
 #include <Backend/INetworkListener.h>
 #include <Backend/net/game_events.h>
 #include <Backend/net/hosted_game.h>
-#include <Backend/net/listener_list.h>
+#include <Backend/common/listener_list.h>
 #include <Backend/net/protocol.h>
 #include <Backend/net/reusable_listener.h>
 

@@ -7,6 +7,7 @@
 #include <Backend/IDeck.h>
 #include <Backend/IGame.h>
 #include <Backend/IGameListener.h>
+#include <Backend/common/listener_list.h>
 #include <Backend/game/dealer.h>
 #include <Backend/game/player.h>
 
@@ -39,18 +40,6 @@ namespace Backend {
        private:
         static constexpr int kNoPlayer = -1;
 
-        // Observer: anunta toti ascultatorii care mai exista. Lucreaza pe o copie a listei, ca
-        // un ascultator sa se poata scoate singur in timpul anuntului.
-        template <typename Callback>
-        void Notify(Callback&& callback) {
-            const std::vector<std::weak_ptr<IGameListener>> listeners = m_listeners;
-            for (const auto& weakListener : listeners) {
-                if (const auto listener = weakListener.lock()) {
-                    callback(*listener);
-                }
-            }
-        }
-
         void SetState(EGameState state);
 
         bool IsValidPlayerIndex(int playerIndex) const;
@@ -76,7 +65,7 @@ namespace Backend {
         static int PayoutFor(ERoundResult result, int bet);
 
         std::shared_ptr<IDeck> m_deck;
-        std::vector<std::weak_ptr<IGameListener>> m_listeners;
+        ListenerList<IGameListener> m_listeners;
         // unique_ptr ca pointerii dati prin GetPlayer sa ramana valizi cand se adauga jucatori.
         std::vector<std::unique_ptr<Player>> m_players;
         Dealer m_dealer;
