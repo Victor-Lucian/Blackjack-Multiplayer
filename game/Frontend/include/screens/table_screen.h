@@ -14,6 +14,7 @@
 #include <screens/screen.h>
 #include <ui/betting_panel.h>
 #include <ui/button.h>
+#include <ui/deal_scheduler.h>
 #include <ui/hand_view.h>
 #include <ui/notice_panel.h>
 #include <ui/result_badge.h>
@@ -110,8 +111,7 @@ namespace Frontend {
         enum class Action { Hit, Stand, DoubleDown };
 
         sf::Vector2f seatPosition(std::size_t seat) const;
-        // Cât așteaptă următoarea carte până pleacă din pachet; mută coada mai departe.
-        float takeDealDelay();
+        void revealFirstHiddenDealerCard(int rank, int suit);
         // Cărți pe drum, în pachet sau în curs de întoarcere.
         bool cardsInMotion() const;
         // Când nu mai e nicio carte pe drum: aplică banii amânați și arată rezultatele.
@@ -152,14 +152,7 @@ namespace Frontend {
         bool m_bettingHere = false;  // panoul de pariu e pe calculatorul ăsta
         sf::Text m_status;
 
-        float m_dealQueue = 0.f;  // secunde până pleacă următoarea carte din pachet
-        // Cartea dealerului care se întoarce după ce se termină coada de împărțit.
-        struct PendingReveal {
-            int rank;
-            int suit;
-            float delay;
-        };
-        std::optional<PendingReveal> m_pendingReveal;
+        DealScheduler m_dealScheduler;
 
         Button m_hitButton;
         Button m_standButton;
